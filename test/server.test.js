@@ -30,6 +30,15 @@ function memoryPool() {
       row.updated_at = new Date();
       return { rows: [{ ...row }], rowCount: 1 };
     }
+    if (sql.includes("reason = 'cheat'")) {
+      const row = games.get(values[0]);
+      row.status = 'over';
+      row.result = values[1];
+      row.reason = 'cheat';
+      row.draw_offer = null;
+      row.updated_at = new Date();
+      return { rows: [{ ...row }], rowCount: 1 };
+    }
     if (sql.includes('moves = moves ||')) {
       const row = games.get(values[0]);
       row.moves.push(...JSON.parse(values[1]));
@@ -56,11 +65,11 @@ test('invite codes require six lowercase alphanumeric characters', () => {
   assert.equal(validCode('abcde!'), false);
 });
 
-test('move tokens accept chess, power and supported local special moves only', () => {
+test('move tokens accept chess and supported power moves but reject cheat tokens', () => {
   assert.equal(isValidMove('e2e4'), true);
   assert.equal(isValidMove('e7e8q'), true);
   assert.equal(isValidMove('Up2e4'), true);
-  assert.equal(isValidMove('Zph'), true);
+  assert.equal(isValidMove('Zph'), false);
   assert.equal(isValidMove('e9e4'), false);
   assert.equal(isValidMove('Uunknown'), false);
   assert.equal(isValidMove({ a: 'e2e4' }), false);
@@ -115,7 +124,10 @@ test('HTTP session cookie persists the guest identity and serves the game', asyn
 
   const page = await fetch(origin);
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /Arasatranç/);
+  const markup = await page.text();
+  assert.match(markup, /Arasatranç/);
+  assert.doesNotMatch(markup, /CHH|id="cheat"|skinF/);
+  assert.match(markup, /Birisi hile yapmıştır\./);
   const socketClient = await fetch(`${origin}/socket.io/socket.io.js`);
   assert.equal(socketClient.status, 200);
 });
@@ -148,15 +160,67 @@ test('invite creation, seat claiming and alternating moves use the saved room st
   assert.equal(joined.status, 200);
   assert.equal((await joined.json()).game.status, 'active');
 
-  const postMove = (cookie, move) => fetch(`${origin}/api/games/${waiting.id}/moves`, {
+  const postMove = (cookie, move, extra = {}) => fetch(`${origin}/api/games/${waiting.id}/moves`, {
     method: 'POST',
     headers: { Cookie: cookie, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ move })
+    body: JSON.stringify({ move, ...extra })
   });
-  assert.equal((await postMove(hostCookie, 'e2e4')).status, 200);
+  assert.equal((await postMove(hostCookie, 'e2e4', {
+    outcome: { result: '0-1', reason: 'mate' }
+  })).status, 200);
   assert.equal((await postMove(hostCookie, 'e4e5')).status, 409);
   assert.equal((await postMove(guestCookie, 'e7e5')).status, 200);
+  const illegal = await postMove(hostCookie, 'e2e5');
+  assert.equal(illegal.status, 200);
 
   const saved = await fetch(`${origin}/api/games/${waiting.id}`, { headers: { Cookie: hostCookie } });
-  assert.deepEqual((await saved.json()).game.moves, ['e2e4', 'e7e5']);
+  const { game } = await saved.json();
+  assert.deepEqual(game.moves, ['e2e4', 'e7e5']);
+  assert.equal(game.status, 'over');
+  assert.equal(game.result, '0-1');
+  assert.equal(game.reason, 'cheat');
+  assert.equal((await postMove(guestCookie, 'e7e6')).status, 409);
+});
+
+test('online cheat tokens end the game and award the opponent the win', async t => {
+  const { server, io } = createApplication({
+    pool: memoryPool(),
+    secret: 'integration-test-secret-with-at-least-32-characters'
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => io.close(resolve)));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const session = await fetch(`${origin}/api/session`);
+  const whiteCookie = session.headers.get('set-cookie').split(';')[0];
+  const guestSession = await fetch(`${origin}/api/session`);
+  const blackCookie = guestSession.headers.get('set-cookie').split(';')[0];
+  const created = await fetch(`${origin}/api/games`, {
+    method: 'POST',
+    headers: { Cookie: whiteCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ variant: 'super', color: 'w' })
+  });
+  const { game: waiting } = await created.json();
+  await fetch(`${origin}/api/games/${waiting.id}/join`, {
+    method: 'POST',
+    headers: { Cookie: blackCookie }
+  });
+  const normalMove = await fetch(`${origin}/api/games/${waiting.id}/moves`, {
+    method: 'POST',
+    headers: { Cookie: whiteCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ move: 'e2e4' })
+  });
+  assert.equal(normalMove.status, 200);
+
+  const response = await fetch(`${origin}/api/games/${waiting.id}/moves`, {
+    method: 'POST',
+    headers: { Cookie: whiteCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ move: 'Zph' })
+  });
+  assert.equal(response.status, 200);
+  const { game } = await response.json();
+  assert.equal(game.status, 'over');
+  assert.equal(game.result, '0-1');
+  assert.equal(game.reason, 'cheat');
+  assert.equal(game.moves.length, 1);
+  assert.equal(game.moves[0].a, 'e2e4');
 });

@@ -311,21 +311,6 @@ input.code{text-transform:uppercase;letter-spacing:.12em;width:100%}
 .legend .li{position:relative;width:38px;height:38px;flex:none;border-radius:10px;display:grid;place-items:center;background:radial-gradient(circle,color-mix(in srgb,var(--uc,#888) 50%,transparent),transparent 72%)}
 .legend .li svg{width:34px;height:34px}
 .legend p{font-size:14px;color:var(--mute);margin:6px 0 0}
-.foot{max-width:1240px;margin:0 auto;padding:0 max(4vw,12px) 40px;position:relative;z-index:1}
-.foot details{border-top:1px solid var(--line);padding-top:6px;color:var(--mute);font-size:14px;max-width:420px}
-.foot summary{cursor:pointer;min-height:40px;display:flex;align-items:center}
-.foot input.code{letter-spacing:.06em}
-.cheat{position:fixed;z-index:60;width:min(280px,calc(100vw - 24px));background:rgba(14,16,20,.92);color:#fff;border:1px solid #ffffff30;border-radius:14px;box-shadow:0 18px 40px #0009;font-size:14px;touch-action:none}
-.cheat[hidden]{display:none}
-.ch-h{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 12px;cursor:grab;user-select:none;-webkit-user-select:none;border-bottom:1px solid #ffffff20}
-.ch-h span{font-size:11px;opacity:.55;flex:1}
-.ch-h button{width:34px;height:34px;border-radius:8px;border:0;background:#ffffff18;color:#fff;font-weight:700}
-.ch-b{display:grid;gap:10px;padding:12px}.ch-b[hidden]{display:none}
-.ch-r{display:flex;align-items:center;gap:10px;min-height:40px;cursor:pointer}
-.ch-r input{width:22px;height:22px;accent-color:#ff6a1a;flex:none}
-.cheat .btn{background:#ffffff14;color:#fff;border-color:#ffffff30}
-.cheat .seg{border-color:#ffffff30}.cheat .seg button{color:#fff}.cheat .seg button[aria-pressed=true]{background:#ff6a1a;color:#fff}
-.ch-s{margin:0;font-size:12.5px;opacity:.75}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:15px;z-index:9;max-width:90vw}
 .toast[hidden]{display:none}
 </style>
@@ -378,17 +363,6 @@ input.code{text-transform:uppercase;letter-spacing:.12em;width:100%}
     </div>
   </aside>
 </main>
-<footer class="foot"><details id="skin"><summary>Özel taş skini</summary><form id="skinF" class="row"><input class="code grow" id="skinC" maxlength="24" placeholder="Skin kodu" autocomplete="off" aria-label="Skin kodu"><button class="btn">Uygula</button></form><p class="note">Etkinliklerden kazandığın skin kodlarını buraya yaz.</p></details></footer>
-<div class="cheat" id="cheat" hidden role="dialog" aria-label="Geliştirici menüsü">
-  <div class="ch-h" id="chH"><b>Geliştirici</b><span>tutup sürükle</span><button id="chMin" aria-label="Küçült">–</button><button id="chX" aria-label="Kapat">×</button></div>
-  <div class="ch-b" id="chB">
-    <label class="ch-r"><input type="checkbox" id="chEn"><span>Sınırsız enerji</span></label>
-    <button class="btn" id="chPh">Sonraki çağa atla</button>
-    <label class="ch-r"><input type="checkbox" id="chAI"><span>Yapay zeka benim yerime oynasın</span></label>
-    <div class="seg" id="chLv" role="group" aria-label="Yapay zeka gücü"><button data-l="1" aria-pressed="false">Kolay</button><button data-l="2" aria-pressed="false">Orta</button><button data-l="3" aria-pressed="true">Zor</button></div>
-    <p class="ch-s" id="chSt"></p>
-  </div>
-</div>
 <div class="toast" id="toast" hidden role="status"></div>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -707,7 +681,7 @@ function sThink(s0,level,now){
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const LVL={1:'Kolay',2:'Orta',3:'Zor'};
-const REASON={mate:'Şah mat',stalemate:'Pat',fifty:'50 hamle kuralı',rep:'Üç kez tekrar',material:'Yetersiz taş',resign:'Teslim oldu',agreed:'Anlaşmalı beraberlik'};
+const REASON={mate:'Şah mat',stalemate:'Pat',fifty:'50 hamle kuralı',rep:'Üç kez tekrar',material:'Yetersiz taş',resign:'Teslim oldu',agreed:'Anlaşmalı beraberlik',cheat:'Hile girişimi tespit edildi'};
 const PHC={1:'#9ea29f',2:'#8a5cff',3:'#ff5a1f',4:'#ff2a00'};
 let mode='idle',R=sReplay([],1),sel=null,ultMode=null,flip=false,busy=false,shownN=0,aiTok=0,variant='xmas';
 let local={moves:[],ai:null,level:2,variant:'xmas'};
@@ -819,7 +793,7 @@ function render(){drawBoard();drawBars();drawPhase();drawUlt();
   else{$('lobby').hidden=true;$('game').hidden=false;renderPanel();drawMoves()}}
 function commit(nr,fx=true){
   const changed=nr.moves.length!==R.moves.length||!!nr.sup!==!!R.sup,play=fx&&nr.moves.length===shownN+1;
-  R=nr;if(changed){sel=null;ultMode=null}pendingEv=play?nr.ev:null;render();if(play)playFx(R.ev);shownN=R.moves.length;cheatTick()}
+  R=nr;if(changed){sel=null;ultMode=null}pendingEv=play?nr.ev:null;render();if(play)playFx(R.ev);shownN=R.moves.length}
 
 $('board').addEventListener('click',e=>{const b=e.target.closest('.sq');if(b)onSq(+b.dataset.i)});
 function onSq(i){
@@ -1641,6 +1615,7 @@ function playFx3(ev){
 /* ---------- Panel ---------- */
 let resignArm=0;
 function resultText(res,reason,mine){
+  if(reason==='cheat')return['Birisi hile yapmıştır.','Hile girişimi tespit edildi; oyun sona erdi.'];
   if(res==='1/2')return['Berabere',REASON[reason]||''];
   const win=res==='1-0'?'w':'b';
   if(mine)return[win===mine?'Kazandın!':'Kaybettin',REASON[reason]||''];
@@ -1690,36 +1665,6 @@ $('game').addEventListener('click',async e=>{
       const result=await api('/api/games/'+G.id+'/rematch',{method:'POST'});openGame(result.game.id)}
   }catch(err){writeFail(err)}});
 
-/* ---------- Özel kod ---------- */
-const CHH='1gn30a018svqdb';
-const hh=s=>{s=s.toUpperCase().replace(/[^A-Z0-9]/g,'');let a=0x811c9dc5,b=0x9e3779b1;for(const ch of 'sg§'+s){const c=ch.charCodeAt(0);a=Math.imul(a^c,16777619)>>>0;b=Math.imul(b^c,2246822519)>>>0;b=((b<<13)|(b>>>19))>>>0}return a.toString(36)+b.toString(36)};
-const CH={on:false,ai:false,en:false,lv:3,tok:0,busy:false};let chT=0;
-const cheatOK=()=>CH.on&&mode!=='idle'&&canMove()&&(mode!=='online'||myColor()===R.s.t);
-function cheatAct(c){if(!R.sup||!cheatOK())return false;if(mode==='online'){sendMove(c);return true}local.moves.push({a:c,t:Date.now()});commit(replayV(local.variant,local.moves),c==='Zph');aiTurn();return true}
-function updCheat(){if(!CH.on)return;const sup=!!R.sup,on=mode==='online',mc=on?myColor():R.s.t,gp=sup?phase(R.s.ply):0,ph=sup?Math.max(gp,on&&R.s.pp?R.s.pp[mc]||0:0):0,ok=cheatOK();
-  $('chPh').disabled=!ok||!sup||ph>=4;$('chEn').disabled=!sup&&mode!=='idle';$('chPh').textContent=on?'Yetenek çağını atla (rakip görmez)':'Sonraki çağa atla';
-  $('chSt').textContent=mode==='idle'?'Bir maç başlat; hileler maçta çalışır.':!sup?'Klasik modda yalnızca yapay zeka çalışır.':(ok?'Sıra sende':'Rakibin sırası')+' · Enerji '+R.s.en[mc||R.s.t]+'/10 · '+(on?'yetenek kilidi '+ph+'. çağ':ph+'. çağ')+(CH.ai?' · Yapay zeka oynuyor':'')+(on?' · Rakip enerjini ve çağını normal görür':'')}
-function cheatTick(){clearTimeout(chT);chT=setTimeout(()=>{if(!CH.on)return;updCheat();if(mode==='idle'||!cheatOK())return;
-  if(CH.en&&R.sup&&R.s.en[R.s.t]<10){cheatAct('Zen');return}
-  if(CH.ai&&!CH.busy){CH.busy=true;const tok=++CH.tok;
-    setTimeout(()=>{if(tok!==CH.tok||!CH.ai||!cheatOK()){CH.busy=false;return}const R0=R;
-      aiCompute(!!R.sup,R.s,CH.lv,Date.now(),r=>{CH.busy=false;if(tok!==CH.tok||R!==R0||!CH.ai||!cheatOK()||!r){cheatTick();return}const a=curLegal().find(x=>(R.sup?code(x):uci(x))===r);if(a)act(a)})},Math.max(600,fxUntil-Date.now()+250))}},80)}
-$('skinF').addEventListener('submit',e=>{e.preventDefault();const v=$('skinC').value;$('skinC').value='';
-  if(hh(v)!==CHH){toast('Bu kod geçerli değil.');return}
-  CH.on=true;const p=$('cheat');p.hidden=false;let pos=null;try{pos=JSON.parse(localStorage.getItem('sgch'))}catch{}
-  const w=p.offsetWidth,h=p.offsetHeight;p.style.left=Math.min(innerWidth-w-8,Math.max(8,pos?pos[0]:innerWidth-w-12))+'px';p.style.top=Math.min(innerHeight-h-8,Math.max(8,pos?pos[1]:innerHeight*.22))+'px';
-  $('skin').open=false;toast('Kod uygulandı.');updCheat();cheatTick()});
-$('chX').onclick=()=>{CH.on=CH.ai=CH.en=false;CH.tok++;CH.busy=false;$('chEn').checked=$('chAI').checked=false;$('cheat').hidden=true};
-$('chMin').onclick=()=>{const b=$('chB');b.hidden=!b.hidden;$('chMin').textContent=b.hidden?'+':'–'};
-$('chEn').onchange=e=>{CH.en=e.target.checked;cheatTick()};
-$('chAI').onchange=e=>{CH.ai=e.target.checked;CH.tok++;CH.busy=false;cheatTick()};
-$('chPh').onclick=()=>{const on=mode==='online';if(cheatAct(on?'Zpp':'Zph')&&on)toast('Yetenekler açıldı, sadece sende.')};
-$('chLv').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;CH.lv=+b.dataset.l;for(const x of $('chLv').children)x.setAttribute('aria-pressed',x===b)});
-{const p=$('cheat'),hd=$('chH');let d=null;
-  hd.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;d={x:e.clientX,y:e.clientY,l:p.offsetLeft,t:p.offsetTop};try{hd.setPointerCapture(e.pointerId)}catch{}hd.style.cursor='grabbing'});
-  hd.addEventListener('pointermove',e=>{if(!d)return;const l=Math.min(innerWidth-p.offsetWidth-4,Math.max(4,d.l+e.clientX-d.x)),t=Math.min(innerHeight-40,Math.max(4,d.t+e.clientY-d.y));p.style.left=l+'px';p.style.top=t+'px'});
-  const up=()=>{if(!d)return;d=null;hd.style.cursor='';try{localStorage.setItem('sgch',JSON.stringify([p.offsetLeft,p.offsetTop]))}catch{}};hd.addEventListener('pointerup',up);hd.addEventListener('pointercancel',up)}
-
 /* ---------- Online ---------- */
 const socket=io();
 async function api(path,options={}){
@@ -1733,8 +1678,8 @@ function writeFail(err){toast(err?.message||'Bağlantı sorunu, tekrar dene.')}
 function setHash(h){const want=h?'#'+h:'';try{if(location.hash===want||(!want&&(location.hash===''||location.hash==='#')))return;if(want){location.hash=want;return}try{history.replaceState(null,'',location.pathname+location.search)}catch{location.hash=''}}catch{}}
 async function sendMove(c){
   if(!G?.d)return;const v=G.d.variant||'classic',list=[...R.moves,v!=='classic'?{a:c,t:Date.now()}:c],r=replayV(v,list);
-  busy=true;commit(r);const o=outcomeAny(),id=G.id;
-  try{const result=await api('/api/games/'+id+'/moves',{method:'POST',body:JSON.stringify({move:c,outcome:o||null})});
+  busy=true;commit(r);const id=G.id;
+  try{const result=await api('/api/games/'+id+'/moves',{method:'POST',body:JSON.stringify({move:c})});
     busy=false;if(G?.id===id)applyGame(result.game)}
   catch(err){writeFail(err);busy=false;if(G?.id===id)commit(replayV(v,G.d?.moves||[]),false)}}
 async function claim(id){

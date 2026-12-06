@@ -6,11 +6,10 @@ const path = require('node:path');
 const express = require('express');
 const { Pool } = require('pg');
 const { Server } = require('socket.io');
+const { verifyMoveSequence } = require('./game-rules');
 
 const CODE_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
 const VALID_VARIANTS = new Set(['classic', 'super', 'xmas']);
-const VALID_RESULTS = new Set(['1-0', '0-1', '1/2']);
-const VALID_REASONS = new Set(['mate', 'stalemate', 'fifty', 'rep', 'material']);
 const POWER_CODES = 'p1 p2 p3 n1 n2 n3 b1 b2 b3 r1 r2 r3 q1 q2 q3 k1 k2 k3'.split(' ');
 const COOKIE_NAME = 'arasatranc_guest';
 
@@ -28,7 +27,6 @@ function validCode(value) {
 function isValidMove(value) {
   if (typeof value !== 'string' || value.length > 32) return false;
   if (/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(value)) return true;
-  if (/^Z(?:en|pp|ph)$/.test(value)) return true;
   return POWER_CODES.some(code => new RegExp(`^U${code}(?:[a-h][1-8]){0,3}[0-7]?[qrbnp]?$`).test(value));
 }
 
@@ -52,6 +50,16 @@ function assertPlayerTurn(game, guestId) {
   const currentColor = countTurns(game.moves) % 2 === 0 ? 'w' : 'b';
   if (color !== currentColor) throw new HttpError(409, 'Şu anda rakibinin sırası.');
   return color;
+}
+
+async function endForCheat(client, gameId, playerColor) {
+  const result = await client.query(
+    `UPDATE games SET status = 'over', result = $2, reason = 'cheat',
+       draw_offer = NULL, updated_at = NOW()
+     WHERE id = $1 RETURNING *`,
+    [gameId, playerColor === 'w' ? '0-1' : '1-0']
+  );
+  return result.rows[0];
 }
 
 function publicGame(row) {
@@ -261,23 +269,30 @@ function createApplication({ pool, secret }) {
   app.post('/api/games/:id/moves', async (req, res, next) => {
     try {
       if (!validCode(req.params.id)) throw new HttpError(400, 'Davet kodu 6 karakter olmalı.');
-      const { move, outcome } = req.body || {};
-      if (!isValidMove(move)) throw new HttpError(400, 'Hamle biçimi geçersiz.');
-      if (outcome && (!VALID_RESULTS.has(outcome.result) || !VALID_REASONS.has(outcome.reason))) {
-        throw new HttpError(400, 'Oyun sonucu geçersiz.');
-      }
+      const { move } = req.body || {};
+      const submittedAt = Date.now();
       const row = await inTransaction(async client => {
         const selected = await client.query('SELECT * FROM games WHERE id = $1 FOR UPDATE', [req.params.id]);
         if (!selected.rowCount) throw new HttpError(404, 'Bu davet koduyla bir oyun bulunamadı.');
         const game = selected.rows[0];
+        const cheatToken = typeof move === 'string' && move.startsWith('Z');
+        if (cheatToken) {
+          if (game.status !== 'active') throw new HttpError(409, 'Bu oyun şu anda hamle kabul etmiyor.');
+          const playerColor = colorForPlayer({ white: game.white_id, black: game.black_id }, req.guestId);
+          if (!playerColor) throw new HttpError(403, 'Bu oyunda oyuncu değilsin.');
+          return endForCheat(client, req.params.id, playerColor);
+        }
         const playerColor = assertPlayerTurn(game, req.guestId);
-        if (game.variant === 'classic' && (move.startsWith('U') || move.startsWith('Z'))) {
-          throw new HttpError(400, 'Bu oyun türünde özel hamle kullanılamaz.');
-        }
-        if (outcome && outcome.result !== '1/2' && outcome.result !== (playerColor === 'w' ? '1-0' : '0-1')) {
-          throw new HttpError(400, 'Hamleyi yapan oyuncu bu sonucu kazanamaz.');
-        }
-        const token = game.variant === 'classic' ? move : { a: move, t: Date.now() };
+        const specialInClassic = game.variant === 'classic' && typeof move === 'string' && move.startsWith('U');
+        const token = game.variant === 'classic' ? move : { a: move, t: submittedAt };
+        const candidateMoves = [...game.moves, token];
+        const verification = isValidMove(move) && !cheatToken && !specialInClassic
+          ? verifyMoveSequence(game.variant, candidateMoves, submittedAt)
+          : { valid: false, outcome: null };
+
+        if (!verification.valid) return endForCheat(client, req.params.id, playerColor);
+
+        const outcome = verification.outcome;
         const updated = await client.query(
           `UPDATE games SET moves = moves || $2::jsonb,
              status = CASE WHEN $3::jsonb IS NULL THEN 'active' ELSE 'over' END,
