@@ -1,0 +1,19 @@
+{
+  "name": "arasatranc-online",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PostgreSQL-backed live multiplayer Arasatranç",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "pg": "^8.13.1",
+    "socket.io": "^4.8.1"
+  }
+}
