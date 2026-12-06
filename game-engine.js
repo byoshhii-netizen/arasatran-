@@ -130,7 +130,7 @@ const KN=STEP(DIRS.n),ORTHO=STEP(DIRS.r);
 const LINES=Array.from({length:64},(_,i)=>{const o=[];for(let k=0;k<8;k++){if(k!==i%8)o.push((i>>3)*8+k);if(k!==(i>>3))o.push(k*8+i%8)}return o});
 const BOMB0=[10,13,50,53];
 function sStart(x){const s=start(),z=()=>Array(64).fill(0);
-  return Object.assign(s,{x:x?1:0,gift:{},santa:{w:0,b:0},tag:s.b.map((_,i)=>BOMB0.includes(i)?1:0),xp:z(),en:{w:0,b:0},pe:{w:0,b:0},pp:{w:0,b:0},hz:{},frz:{},shd:{},ply:0,boss:{w:0,b:0},bc:{w:0,b:0},rez:{w:0,b:0},met:-1})}
+  return Object.assign(s,{x:x?1:0,gift:{},santa:{w:0,b:0},tag:s.b.map((_,i)=>BOMB0.includes(i)?1:0),xp:z(),en:{w:0,b:0},pe:{w:0,b:0},pp:{w:0,b:0},qInf:{w:0,b:0},hz:{},frz:{},shd:{},ply:0,boss:{w:0,b:0},bc:{w:0,b:0},rez:{w:0,b:0},met:-1})}
 const hzAt=(s,i,now)=>{const h=s.hz[i];return!!h&&h[0]>now};
 const frozen=(s,i)=>s.frz[i]>=s.ply;
 const shielded=(s,i)=>s.shd[i]>=s.ply;
@@ -154,7 +154,8 @@ function sGen(s,now,sp=true){
     if((to>>3)===0||(to>>3)===7)for(const q of'qrbn')out.push({f:i,t:to,p:q});else out.push({f:i,t:to})}
   if(s.boss[me]){const k=kingAt(b,me);for(const q of N2[k])if(!N1[k].includes(q)&&okT(q)&&(!b[q]||foe(q)))out.push({f:k,t:q})}
   const sph=Math.max(ph,(s.pp&&s.pp[me])||0);if(!sp||sph<2)return out;
-  const en=s.en[me],can=k=>en>=SK[k].c&&sph>=SK[k].ph&&(!SK[k].x||s.x);
+  const queenPower=!!s.qInf?.[me]&&b.some(p=>p&&col(p)===me&&p.toLowerCase()==='q');
+  const en=s.en[me],can=k=>(en>=SK[k].c||(k[0]==='q'&&queenPower))&&sph>=SK[k].ph&&(!SK[k].x||s.x);
   if(can('p1')&&b.some((p,i)=>p===P&&!frozen(s,i)&&canAdv(s,i,d,now)))out.push({u:'p1'});
   for(let i=0;i<64;i++){const p=b[i];if(!p||col(p)!==me||frozen(s,i))continue;const t=kindOf(p.toLowerCase());
     if(t==='p'){if(can('p2')&&N1[i].some(foe))out.push({u:'p2',f:i})}
@@ -190,7 +191,7 @@ function xGen(s,now,i,t,can,out,okT,foe){const b=s.b,me=s.t,op=opp(me);
   if(t==='k'&&can('k3')&&!s.santa[me])for(let r=0;r<8;r++)if([0,1,2,3,4,5,6,7].some(c=>foe(r*8+c)))out.push({u:'k3',f:i,t:r*8})}
 function sApply(s,a,now){
   const me=s.t,op=opp(me),ev=[],Q=[],ph=phase(s.ply),OP=op==='w'?'P':'p';let kills=0,dk=0,cost=0,actor=-1,direct=true;
-  const ns={b:s.b.slice(),tag:s.tag.slice(),xp:s.xp.slice(),t:op,c:s.c,ep:-1,h:s.h+1,n:s.n+(me==='b'?1:0),en:{...s.en},pe:{...(s.pe||s.en)},pp:{...(s.pp||{w:0,b:0})},hz:{},frz:{},shd:{},ply:s.ply+1,boss:{...s.boss},bc:{...s.bc},rez:{...s.rez},met:s.met,x:s.x,gift:{...s.gift},santa:{...s.santa}};const GQ=[],bonus={w:0,b:0};
+  const ns={b:s.b.slice(),tag:s.tag.slice(),xp:s.xp.slice(),t:op,c:s.c,ep:-1,h:s.h+1,n:s.n+(me==='b'?1:0),en:{...s.en},pe:{...(s.pe||s.en)},pp:{...(s.pp||{w:0,b:0})},qInf:{...(s.qInf||{w:0,b:0})},hz:{},frz:{},shd:{},ply:s.ply+1,boss:{...s.boss},bc:{...s.bc},rez:{...s.rez},met:s.met,x:s.x,gift:{...s.gift},santa:{...s.santa}};const GQ=[],bonus={w:0,b:0};
   for(const k in s.hz)if(s.hz[k][0]>now)ns.hz[k]=s.hz[k];
   for(const k in s.frz)if(s.frz[k]>=ns.ply)ns.frz[k]=s.frz[k];
   for(const k in s.shd)if(s.shd[k]>=ns.ply)ns.shd[k]=s.shd[k];
@@ -212,7 +213,7 @@ function sApply(s,a,now){
     if(a.k){const R=a.t>a.f,rf=R?a.t+1:a.t-2,rt=R?a.t-1:a.t+1;move(rf,rt);ev.push({k:'mv',f:rf,t:rt})}
     if(a.dbl)ns.ep=(a.f+a.t)/2;
     if(ph>=2&&s.xp[a.f]>=2){if(t==='n'){setHz(a.f,'f');ev.push({k:'fire',sq:a.f})}if(t==='r'&&kills)for(const x of N1[a.t])if(B[x]===OP)kill(x)}
-  }else{cost=SK[a.u].c;ns.h=0;const P=s.b[a.f];ev.push({k:'ult',u:a.u});
+  }else{const queenPower=a.u[0]==='q'&&s.qInf?.[me]&&s.b.some(p=>p&&col(p)===me&&p.toLowerCase()==='q');cost=queenPower?0:SK[a.u].c;ns.h=0;const P=s.b[a.f];ev.push({k:'ult',u:a.u});
     switch(a.u){
       case'p1':{const d=me==='w'?-8:8,PP=me==='w'?'P':'p',o=[];for(let i=0;i<64;i++)if(B[i]===PP&&!frozen(s,i))o.push(i);if(me==='b')o.reverse();
         const l=[];for(const i of o)if(canAdv(ns,i,d,now)){move(i,i+d);l.push(i);ev.push({k:'mv',f:i,t:i+d})}ev.push({k:'charge',l});break}
@@ -274,7 +275,18 @@ function sLabel(s,a,r){let o;
 function sReplay(list,x){
   let s=sStart(x),ev=[],last=null;const sans=[],ok=[];
   for(const x of list){if(!x||typeof x.a!=='string')break;const t=+x.t||0;
-    if(x.a[0]==='Z'){const ns={...s,en:{...s.en}};ev=[];if(x.a==='Zen')ns.en[s.t]=10;else if(x.a==='Zph'){const p=phase(s.ply);if(p<4){ns.ply=PHAT[p+1];ev=[{k:'phase',p:p+1}]}}else if(x.a==='Zpp'){ns.pp={...(s.pp||{w:0,b:0})};ns.pp[s.t]=Math.min(4,Math.max(phase(s.ply),ns.pp[s.t]||0)+1)}else break;s=ns;ok.push({a:x.a,t});continue}
+    if(x.a[0]==='Z'){const ns={...s,en:{...s.en}};ev=[];
+      if(x.a==='Zen')ns.en[s.t]=10;
+      else if(x.a==='Zph'){const p=phase(s.ply);if(p<4){ns.ply=PHAT[p+1];ev=[{k:'phase',p:p+1}]}}
+      else if(x.a==='Zpp'){ns.pp={...(s.pp||{w:0,b:0})};ns.pp[s.t]=Math.min(4,Math.max(phase(s.ply),ns.pp[s.t]||0)+1)}
+      else if(x.a==='Zq3w'||x.a==='Zq3b'){
+        const side=x.a[3],squares=x.squares;
+        if(!Array.isArray(squares)||squares.length!==3||new Set(squares).size!==3||
+          squares.some(i=>!Number.isInteger(i)||i<0||i>63||s.b[i]||hzAt(s,i,t)||s.gift[i]))break;
+        ns.b=s.b.slice();ns.qInf={...(s.qInf||{w:0,b:0}),[side]:1};
+        for(const i of squares)ns.b[i]=side==='w'?'Q':'q';
+      }else break;
+      s=ns;ok.push({a:x.a,t,...(x.squares?{squares:[...x.squares]}:{})});continue}
     const hit=sLegalR(s,t).find(o=>code(o.a)===x.a);if(!hit)break;
     sans.push(sLabel(s,hit.a,hit.r));ok.push({a:x.a,t});s=hit.r.s;ev=hit.r.ev;
     const a=hit.a,e=ev.find(e=>e.k==='ball'||e.k==='stomp');last={f:a.f!=null?a.f:-1,t:a.t!=null?a.t:e?e.t:-1}}

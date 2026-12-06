@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { assertPlayerTurn, countTurns, createApplication, isValidMove, publicGame, validCode } = require('../server');
+const { createQueenPowerToken, verifyMoveSequence } = require('../game-rules');
 
 function memoryPool() {
   const games = new Map();
@@ -127,11 +128,9 @@ test('HTTP session cookie persists the guest identity and serves the game', asyn
   const markup = await page.text();
   assert.match(markup, /Arasatranç/);
   assert.doesNotMatch(markup, /CHH|id="cheat"|skinF/);
-  assert.match(markup, /YÜCE DİKTATÖRÜMÜZ BU OYUNU ASMIŞTIR/);
-  assert.match(markup, /src="\/foto\.jpg"/);
-  const photo = await fetch(`${origin}/foto.jpg`);
-  assert.equal(photo.status, 200);
-  assert.match(photo.headers.get('content-type'), /^image\/jpeg/);
+  assert.match(markup, /id="powerUnlockToggle"/);
+  assert.match(markup, /id="powerUnlockForm" class="power-form" hidden/);
+  assert.doesNotMatch(markup, /YÜCE DİKTATÖRÜMÜZ BU OYUNU ASMIŞTIR|foto\.jpg/);
   const socketClient = await fetch(`${origin}/socket.io/socket.io.js`);
   assert.equal(socketClient.status, 200);
 });
@@ -227,4 +226,61 @@ test('online cheat tokens end the game and award the opponent the win', async t 
   assert.equal(game.reason, 'cheat');
   assert.equal(game.moves.length, 1);
   assert.equal(game.moves[0].a, 'e2e4');
+});
+
+test('public power code grants each player three queens and free queen powers once per game', async t => {
+  const { server, io } = createApplication({
+    pool: memoryPool(),
+    secret: 'integration-test-secret-with-at-least-32-characters',
+    powerUpCode: 'test-power-code'
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => io.close(resolve)));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const whiteSession = await fetch(`${origin}/api/session`);
+  const whiteCookie = whiteSession.headers.get('set-cookie').split(';')[0];
+  const blackSession = await fetch(`${origin}/api/session`);
+  const blackCookie = blackSession.headers.get('set-cookie').split(';')[0];
+  const created = await fetch(`${origin}/api/games`, {
+    method: 'POST',
+    headers: { Cookie: whiteCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ variant: 'xmas', color: 'w' })
+  });
+  const { game: waiting } = await created.json();
+  await fetch(`${origin}/api/games/${waiting.id}/join`, {
+    method: 'POST',
+    headers: { Cookie: blackCookie }
+  });
+  const unlock = cookie => fetch(`${origin}/api/games/${waiting.id}/powerup`, {
+    method: 'POST',
+    headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: 'test-power-code' })
+  });
+
+  const rejected = await fetch(`${origin}/api/games/${waiting.id}/powerup`, {
+    method: 'POST',
+    headers: { Cookie: whiteCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: 'incorrect' })
+  });
+  assert.equal(rejected.status, 403);
+
+  const whitePower = await unlock(whiteCookie);
+  assert.equal(whitePower.status, 200);
+  assert.equal((await unlock(whiteCookie)).status, 409);
+  const blackPower = await unlock(blackCookie);
+  assert.equal(blackPower.status, 200);
+  assert.equal((await unlock(blackCookie)).status, 409);
+  const { game } = await blackPower.json();
+  assert.equal(game.status, 'active');
+  assert.deepEqual(verifyMoveSequence('xmas', game.moves).queens, { w: 4, b: 4 });
+  assert.deepEqual(verifyMoveSequence('xmas', game.moves).queenPower, { w: 1, b: 1 });
+});
+
+test('unlimited queen powers remain available when a player has no energy', () => {
+  const unlocked = createQueenPowerToken('xmas', [], 'w', 1);
+  const phaseToken = { a: 'Zph', t: 1 };
+  const state = verifyMoveSequence('xmas', [unlocked, phaseToken, phaseToken, phaseToken], 1);
+  assert.equal(state.valid, true);
+  assert.equal(state.queenPower.w, 1);
+  assert.ok(state.queenActions > 0);
 });

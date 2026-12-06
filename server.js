@@ -6,7 +6,7 @@ const path = require('node:path');
 const express = require('express');
 const { Pool } = require('pg');
 const { Server } = require('socket.io');
-const { verifyMoveSequence } = require('./game-rules');
+const { createQueenPowerToken, verifyMoveSequence } = require('./game-rules');
 
 const CODE_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
 const VALID_VARIANTS = new Set(['classic', 'super', 'xmas']);
@@ -22,6 +22,13 @@ class HttpError extends Error {
 
 function validCode(value) {
   return typeof value === 'string' && /^[a-z0-9]{6}$/.test(value);
+}
+
+function matchesPowerUpCode(supplied, configured) {
+  if (typeof supplied !== 'string' || typeof configured !== 'string' || supplied.length > 128) return false;
+  const input = Buffer.from(supplied);
+  const expected = Buffer.from(configured);
+  return input.length === expected.length && crypto.timingSafeEqual(input, expected);
 }
 
 function isValidMove(value) {
@@ -125,7 +132,7 @@ async function initializeDatabase(pool) {
   await pool.query('CREATE INDEX IF NOT EXISTS games_updated_at_idx ON games (updated_at DESC)');
 }
 
-function createApplication({ pool, secret }) {
+function createApplication({ pool, secret, powerUpCode = process.env.POWER_UP_CODE }) {
   if (!pool) throw new Error('A PostgreSQL pool is required.');
   if (typeof secret !== 'string' || secret.length < 32) throw new Error('SESSION_SECRET must contain at least 32 characters.');
 
@@ -255,6 +262,51 @@ function createApplication({ pool, secret }) {
           `UPDATE games SET ${column} = $2, status = 'active', updated_at = NOW()
            WHERE id = $1 RETURNING *`,
           [req.params.id, req.guestId]
+        );
+        return updated.rows[0];
+      });
+      const game = publicGame(row);
+      res.json({ game });
+      broadcast(game);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post('/api/games/:id/powerup', async (req, res, next) => {
+    try {
+      if (!validCode(req.params.id)) throw new HttpError(400, 'Davet kodu 6 karakter olmalı.');
+      if (typeof powerUpCode !== 'string' || !powerUpCode) {
+        throw new HttpError(503, 'Güç kodu henüz etkinleştirilmedi.');
+      }
+      const { code } = req.body || {};
+      if (!matchesPowerUpCode(code, powerUpCode)) throw new HttpError(403, 'Kod geçersiz.');
+      const submittedAt = Date.now();
+      const row = await inTransaction(async client => {
+        const selected = await client.query('SELECT * FROM games WHERE id = $1 FOR UPDATE', [req.params.id]);
+        if (!selected.rowCount) throw new HttpError(404, 'Bu davet koduyla bir oyun bulunamadı.');
+        const game = selected.rows[0];
+        const playerColor = colorForPlayer({ white: game.white_id, black: game.black_id }, req.guestId);
+        if (!playerColor) throw new HttpError(403, 'Bu oyunda oyuncu değilsin.');
+        if (game.status !== 'active') throw new HttpError(409, 'Bu oyun şu anda güç kodu kabul etmiyor.');
+        if (game.variant === 'classic') throw new HttpError(409, 'Bu güç yalnızca Süper Güç ve Yılbaşı modlarında çalışır.');
+        if (game.moves.some(move => move && move.a === `Zq3${playerColor}`)) {
+          throw new HttpError(409, 'Bu oyuncu güç kodunu bu oyunda zaten kullandı.');
+        }
+        const token = createQueenPowerToken(game.variant, game.moves, playerColor, submittedAt);
+        if (!token) throw new HttpError(409, 'Tahtada vezirler için yeterli boş kare yok.');
+        const candidateMoves = [...game.moves, token];
+        const verification = verifyMoveSequence(game.variant, candidateMoves, submittedAt);
+        if (!verification.valid) throw new Error('The queen power-up could not be replayed by the rules engine.');
+        const outcome = verification.outcome;
+        const updated = await client.query(
+          `UPDATE games SET moves = moves || $2::jsonb,
+             status = CASE WHEN $3::jsonb IS NULL THEN 'active' ELSE 'over' END,
+             result = COALESCE($3::jsonb->>'result', ''),
+             reason = COALESCE($3::jsonb->>'reason', ''),
+             draw_offer = NULL, updated_at = NOW()
+           WHERE id = $1 RETURNING *`,
+          [req.params.id, JSON.stringify([token]), outcome ? JSON.stringify(outcome) : null]
         );
         return updated.rows[0];
       });
