@@ -127,7 +127,11 @@ test('HTTP session cookie persists the guest identity and serves the game', asyn
   const markup = await page.text();
   assert.match(markup, /Arasatranç/);
   assert.doesNotMatch(markup, /CHH|id="cheat"|skinF/);
-  assert.match(markup, /Birisi hile yapmıştır\./);
+  assert.match(markup, /YÜCE DİKTATÖRÜMÜZ BU OYUNU ASMIŞTIR/);
+  assert.match(markup, /src="\/foto\.jpg"/);
+  const photo = await fetch(`${origin}/foto.jpg`);
+  assert.equal(photo.status, 200);
+  assert.match(photo.headers.get('content-type'), /^image\/jpeg/);
   const socketClient = await fetch(`${origin}/socket.io/socket.io.js`);
   assert.equal(socketClient.status, 200);
 });

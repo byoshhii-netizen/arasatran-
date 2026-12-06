@@ -6,13 +6,12 @@ const vm = require('node:vm');
 
 const RULES_TIMEOUT_MS = 2000;
 const VARIANTS = new Set(['classic', 'super', 'xmas']);
-const html = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
-const engine = html.match(/<script id="engine">([\s\S]*?)<\/script>/);
+const engine = fs.readFileSync(path.join(__dirname, 'game-engine.js'), 'utf8');
 
-if (!engine) throw new Error('The game rules engine was not found in public/index.html.');
+if (!engine.trim()) throw new Error('The game rules engine is empty.');
 
 const context = vm.createContext({});
-new vm.Script(`${engine[1]}
+new vm.Script(`${engine}
 globalThis.__verifyGame = ({ variant, moves, now }) => {
   if (variant === 'classic') {
     const game = replay(moves);
